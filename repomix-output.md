@@ -39,6 +39,42 @@ The content is organized as follows:
 # Directory Structure
 ```
 assets/
+  block_1.wav
+  block_2.wav
+  block_3.wav
+  bobble_1.wav
+  bobble_2.wav
+  bobble_3.wav
+  bobble_4.wav
+  buttpat_1.wav
+  buttpat_2.wav
+  catch_1.wav
+  catch_2.wav
+  catch_3.wav
+  ground.wav
+  highfive_1.wav
+  highfive_2.wav
+  pat_1.wav
+  pat_2.wav
+  pickup_1.wav
+  pickup_2.wav
+  pickup_3.wav
+  step_1.wav
+  step_2.wav
+  step_3.wav
+  step_4.wav
+  step_5.wav
+  step_6.wav
+  step_7.wav
+  step_8.wav
+  step_9.wav
+  throw_1.wav
+  throw_2.wav
+  throw_3.wav
+  throw_4.wav
+  throw_5.wav
+  ultimate_assets.bundle
+raw_assets/
   Arm_Disc.fbx
   Arm_v2.fbx
   Arm.blend
@@ -76,6 +112,8 @@ assets/
   Vancouver.blend
   Vancouver.blend1
   Vancouver.fbx
+scripts/
+  publish.ps1
 .gitattributes
 .gitignore
 UltimateArmAndDiscVisuals.cs
@@ -90,17 +128,161 @@ UltimateMovementAndDive.cs
 UltimateNetworkSync.cs
 UltimatePlayerRig.cs
 UltimateRulesManager.cs
+UltimateSeedingWebhook.cs
 UltimateStadiumBuilder.cs
+UltimateWarmupPlayground.cs
 UltimateWindSystem.cs
 ```
 
 # Files
+
+## File: scripts/publish.ps1
+```powershell
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$ChangeNote,
+
+    [string]$GameBuild  = "B1692",
+    [string]$SteamUser = $env:STEAM_USER,
+    [string]$WorkshopId = "3832743133",
+    [string]$AppId = "2994020" # Puck Steam AppID
+)
+
+$ErrorActionPreference = "Stop"
+
+if (-not $SteamUser) {
+    Write-Error "STEAM_USER environment variable is not set."
+    exit 1
+}
+
+# Paths (publish.ps1 lives in PuckUltimateFrisbeeModscripts\)
+$ModRoot     = (Resolve-Path "$PSScriptRoot\..").Path
+$ProjectFile = Join-Path $ModRoot "PuckUltimateFrisbeeMod.csproj"
+$DllName     = "PuckUltimateFrisbeeMod.dll"
+$AssetsSrc   = Join-Path $ModRoot "assets"
+
+$StagingRoot = Join-Path $ModRoot "dist\workshop_staging"
+$BuildDir    = Join-Path $StagingRoot $GameBuild
+$VdfPath     = Join-Path $ModRoot "dist\workshop_upload.vdf"
+
+# 1. Locate .csproj and build Release
+if (-not (Test-Path $ProjectFile)) {
+    $FoundProj = Get-ChildItem -Path $ModRoot -Filter "*.csproj" -Recurse | Select-Object -First 1
+    if ($FoundProj) {
+        $ProjectFile = $FoundProj.FullName
+    } else {
+        Write-Error "Could not find a .csproj file inside: $ModRoot"
+        exit 1
+    }
+}
+
+Write-Host "Building $ProjectFile for Puck $GameBuild..." -ForegroundColor Cyan
+dotnet build "$ProjectFile" -c Release
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# 2. Find the freshly built Release DLL
+$ProjectDir = Split-Path $ProjectFile -Parent
+$BuiltDll   = Get-ChildItem -Path (Join-Path $ProjectDir "bin\Release") -Filter $DllName -Recurse |
+              Sort-Object LastWriteTime -Descending |
+              Select-Object -First 1
+
+if (-not $BuiltDll) {
+    Write-Error "Build succeeded, but could not find $DllName under $ProjectDir\bin\Release"
+    exit 1
+}
+
+# 3. Wipe staging root cleanly, then create dist\workshop_staging\B1692\
+if (Test-Path $StagingRoot) { Remove-Item $StagingRoot -Recurse -Force }
+New-Item -ItemType Directory -Path $BuildDir -Force | Out-Null
+
+# 4. Copy the CONTENTS of assets\ directly into B1692\ (no "assets" wrapper folder)
+if (-not (Test-Path $AssetsSrc)) {
+    Write-Error "Assets folder not found at: $AssetsSrc"
+    exit 1
+}
+
+Copy-Item -Path "$AssetsSrc\*" -Destination $BuildDir -Recurse -Force
+
+# 5. Copy the freshly built Release DLL into B1692\ last (overwrites any stale DLL)
+Copy-Item -Path $BuiltDll.FullName -Destination $BuildDir -Force
+
+# 6. Strip build/Unity clutter (remove *.manifest if native\ needs Windows manifests)
+Get-ChildItem $BuildDir -Recurse -Include *.manifest, *.meta, *.DS_Store, *.pdb | Remove-Item -Force
+
+# 7. Print top-level contents of B1692\ to verify layout
+Write-Host "`nTop-level contents of $GameBuild\:" -ForegroundColor Yellow
+Get-ChildItem $BuildDir | ForEach-Object {
+    $suffix = if ($_.PSIsContainer) { "\" } else { "" }
+    Write-Host "  $GameBuild\$($_.Name)$suffix"
+}
+
+# 8. Generate VDF pointing at $StagingRoot (preserves B1692\ at Workshop root)
+$EscapedStaging = $StagingRoot.Replace('\', '\\')
+$EscapedNote    = $ChangeNote.Replace('"', '\"')
+
+$VdfContent = @"
+"workshopitem"
+{
+    "appid"           "$AppId"
+    "publishedfileid" "$WorkshopId"
+    "contentfolder"   "$EscapedStaging"
+    "changenote"      "$EscapedNote"
+}
+"@
+
+Set-Content -Path $VdfPath -Value $VdfContent -Encoding UTF8
+
+# 9. Upload via SteamCMD
+Write-Host "`nUploading $GameBuild to Steam Workshop (ID: $WorkshopId)..." -ForegroundColor Cyan
+steamcmd +login $SteamUser +workshop_build_item "$VdfPath" +quit
+```
 
 ## File: .gitattributes
 ```
 *.fbx filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text
 *.ogg filter=lfs diff=lfs merge=lfs -text
+```
+
+## File: UltimateSeedingWebhook.cs
+```csharp
+namespace PuckUltimateFrisbeeMod
+⋮----
+public static class UltimateSeedingWebhook
+⋮----
+private static bool _armed = false;
+private static string _webhookUrl = "";
+private static string _serverName = "Ultimate Frisbee Public";
+private static float _cooldownSeconds = 1800f;
+private static readonly HashSet<int> _triggerCounts = new HashSet<int> { 1, 3 };
+⋮----
+private static float _nextCheckTime = 0f;
+private static float _lastPostTime = -99999f;
+private static int _lastPlayerCount = 0;
+private static float _emptySinceTime = -1f;
+private static int _highestPostedCountInSession = 0;
+⋮----
+public static void Initialize()
+⋮----
+public static void Dispose()
+⋮----
+public static void Tick()
+⋮----
+private static string FindConfigPath()
+⋮----
+private static void PostWebhook(string jsonPayload)
+⋮----
+private static string ExtractJsonString(string json, string key)
+⋮----
+private static float ExtractJsonFloat(string json, string key, float fallback)
+⋮----
+private static List<int> ExtractJsonIntArray(string json, string key)
+⋮----
+private static string EscapeJson(string s)
+⋮----
+public static class PhysicsManager_SeedingWebhook_Patch
+⋮----
+public static void Postfix()
 ```
 
 ## File: UltimateAssetLoader.cs
@@ -154,6 +336,73 @@ public static void SmoothMeshNormals(GameObject root, float maxWeldAngle = 45f)
 public static void UnloadAssets()
 ```
 
+## File: UltimateChatReminders.cs
+```csharp
+namespace PuckUltimateFrisbeeMod
+⋮----
+internal sealed class UltimateChatReminderRunner : MonoBehaviour
+⋮----
+private void Update()
+⋮----
+public static class UltimateChatReminders
+⋮----
+private const string LinkPrefix = "ultimatefrisbee:url:";
+private const string DiscordUrl = "https://discord.gg/3WuvPHgW9y";
+⋮----
+private const float InitialJoinDelaySeconds = 20f;
+private const float IntervalSeconds = 600f;
+private const int MaxContentBytes = 480;
+⋮----
+public string Tag;
+public string AccentHex;
+public string Text;
+public string Url;
+public string ButtonLabel;
+⋮----
+private static readonly ReminderEntry[] Reminders =
+⋮----
+private static readonly Regex OurLinkRegex = new Regex(
+⋮----
+private static readonly MethodInfo UiChatStopInputMethod =
+⋮----
+private static GameObject _runnerObject;
+private static UIChat _chat;
+private static ChatManager _chatManager;
+private static long _lastSlot = long.MinValue;
+private static bool _wasInSession = false;
+private static float _nextPollTime = 0f;
+private static float _pendingJoinPostAt = -1f;
+private static float _lastPostedTime = -99999f;
+⋮----
+private static ChatManager GetChatManager()
+⋮----
+public static void Initialize()
+⋮----
+public static void Dispose()
+⋮----
+internal static void Tick()
+⋮----
+public static void PostReminder(int index = 0)
+⋮----
+private static void PostReminder(ReminderEntry entry)
+⋮----
+private static string FormatMessage(ReminderEntry entry)
+⋮----
+internal static void OnChatRowAdded(UIChat uiChat, ChatMessage chatMessage, UIChatMessage row)
+⋮----
+private static void OnLinkClicked(UnityEngine.UIElements.Experimental.PointerUpLinkTagEvent e)
+⋮----
+public static class UIChat_AddChatMessage_UltimateLinks_Patch
+⋮----
+private static MethodBase _target;
+⋮----
+public static bool Prepare()
+⋮----
+public static MethodBase TargetMethod() => _target;
+⋮----
+public static void Postfix(UIChat __instance, ChatMessage chatMessage, UIChatMessage __result)
+```
+
 ## File: UltimateKeybinds.cs
 ```csharp
 namespace PuckUltimateFrisbeeMod
@@ -166,7 +415,7 @@ public string Dive        = "<Keyboard>/f";
 public string StrafeLeft  = "<Keyboard>/q";
 public string StrafeRight = "<Keyboard>/e";
 public string ToggleHud   = "<Keyboard>/f1";
-public string ToggleMenu  = "<Keyboard>/f4";
+public string ToggleMenu  = "<Keyboard>/f6";
 ⋮----
 public string DiscTrack   = "";
 public string Jump        = "";
@@ -176,6 +425,11 @@ public string Sprint      = "";
 public static UltimateKeybindConfig CreateDefaults()
 ⋮----
 public void EnsureModDefaultsPopulated()
+⋮----
+// Warmup Helpers
+public string RecallDisc     = "<Keyboard>/r";
+public string AutoPass       = "<Keyboard>/g";
+public string ToggleDiscGolf = "<Keyboard>/h";
 ⋮----
 public static class UltimateKeybindManager
 ⋮----
@@ -191,7 +445,7 @@ public static UltimateKeybindConfig Config = UltimateKeybindConfig.CreateDefault
 private static string _configPath;
 private static bool _initialized;
 ⋮----
-private static readonly ButtonControl[] _cachedControls = new ButtonControl[11];
+private static readonly ButtonControl[] _cachedControls = new ButtonControl[14];
 private static Keyboard _cachedKeyboardDevice;
 private static Mouse _cachedMouseDevice;
 ⋮----
@@ -311,71 +565,423 @@ public static void Prefix(out bool __state)
 public static void Postfix(bool __state)
 ```
 
-## File: UltimateChatReminders.cs
+## File: UltimateWarmupPlayground.cs
 ```csharp
 namespace PuckUltimateFrisbeeMod
 ⋮----
-internal sealed class UltimateChatReminderRunner : MonoBehaviour
+public static class UltimateWarmupPlayground
 ⋮----
-private void Update()
+public const string WarmupMessageName = "ULTIMATE/Warmup";
 ⋮----
-public static class UltimateChatReminders
+private const byte OpClientRecallDisc       = 1;
+private const byte OpClientAutoPass         = 2;
+private const byte OpClientToggleDiscGolf   = 3;
+private const byte OpClientToggleJackpot    = 4;
 ⋮----
-private const string LinkPrefix = "ultimatefrisbee:url:";
-private const string DiscordUrl = "https://discord.gg/3WuvPHgW9y";
+private const byte OpServerDiscGolfState    = 10;
+private const byte OpServerTelemetryCard    = 11;
+private const byte OpServerRecordsSync      = 12;
+private const byte OpServerClearAll         = 13;
+private const byte OpServerDiscColorSync    = 14;
+private const byte OpServerAllGolfVisuals   = 15;
+private const byte OpServerJackpotSync      = 16;
 ⋮----
-private const float InitialJoinDelaySeconds = 20f;
-private const float IntervalSeconds = 600f;
-private const int MaxContentBytes = 480;
+private class WarmupRecordsData
 ⋮----
-public string Tag;
-public string AccentHex;
-public string Text;
-public string Url;
-public string ButtonLabel;
+public int CourseHoleCount = 0;
+public float LongestLayoutMeters = 0f;
+public string LongestLayoutHolder = "";
+public int BestRallyStreak = 0;
+public string BestRallyHolders = "";
+public int BestGolfVsPar = 999;
+public float BestGolfTimeSeconds = 0f;
+public string BestGolfHolder = "";
+public float FastestGolfSeconds = 0f;
+public int FastestGolfVsPar = 999;
+public string FastestGolfHolder = "";
 ⋮----
-private static readonly ReminderEntry[] Reminders =
+public string Name;
+public int Par;
+public Vector3 TeePos;
+public Vector3 BasketPos;
+public float BasketHeight;
 ⋮----
-private static readonly Regex OurLinkRegex = new Regex(
+public class WarmupToast
 ⋮----
-private static readonly MethodInfo UiChatStopInputMethod =
+public string Headline;
+public string Subline;
+public Color Accent;
+public float SpawnTime;
+public float Duration;
 ⋮----
-private static GameObject _runnerObject;
-private static UIChat _chat;
-private static ChatManager _chatManager;
-private static long _lastSlot = long.MinValue;
-private static bool _wasInSession = false;
-private static float _nextPollTime = 0f;
-private static float _pendingJoinPostAt = -1f;
-private static float _lastPostedTime = -99999f;
+public ulong ClientId;
+public int HoleIndex;
+public Color32 Color;
+public string PlayerName;
 ⋮----
-private static ChatManager GetChatManager()
+public string Name;
+public int Score;
+⋮----
+public Collider DiscCol;
+public Collider PlayerCol;
+⋮----
+public bool Equals(IgnoredColliderPair other)
+⋮----
+public override bool Equals(object obj)
+⋮----
+public override int GetHashCode()
+⋮----
+internal static class DiscGolfCollisionIsolator
+⋮----
+private static readonly Dictionary<Puck, HashSet<IgnoredColliderPair>> _pairsByDisc =
+⋮----
+public static void IgnoreNonOwnersForDisc(Puck disc, ulong ownerClientId)
+⋮----
+private static void IgnoreAgainstTransform(
+⋮----
+public static void RestoreAllCollisionsForDisc(Puck disc)
+⋮----
+public static void RestoreAll()
+⋮----
+// Distinct vibrant colors for personal Disc Golf discs
+private static readonly Color32[] DiscGolfPalette = new Color32[]
+⋮----
+new Color32(0,   229, 255, 255), // Electric Cyan
+new Color32(255, 46,  151, 255), // Hot Magenta
+new Color32(255, 214, 10,  255), // Solar Gold
+new Color32(124, 255, 0,   255), // Volt Lime
+new Color32(255, 107, 0,   255), // Neon Orange
+new Color32(181, 107, 255, 255)  // Vivid Violet
+⋮----
+private static readonly Color32 JackpotGoldColor = new Color32(255, 210, 30, 255);
+⋮----
+// Jackpot ("500") Arena Config
+public static readonly Vector3 JackpotZoneCenter = new Vector3(0f, 0f, 14f);
+public const float JackpotZoneRadius = 12.0f;
+public const int JackpotWinScore = 500;
+⋮----
+public static readonly DiscGolfHole[] CourseHoles = new DiscGolfHole[]
+⋮----
+private class PlayerDiscGolfSession
+⋮----
+public bool Active;
+public int HoleIndex;
+public int HoleStrokes;
+public int TotalStrokes;
+public int TotalParCompleted;
+public bool HasThrownOnHole;
+public Vector3 CurrentLiePos;
+public Puck ActiveCourseDisc;
+public Color32 DiscColor;
+public float CourseStartTime = -1f;
+public float NextHoleAdvanceAt = -1f;
+⋮----
+private static CustomMessagingManager _registeredCmm;
+private static GameObject _clientRuntimeObj;
+⋮----
+private static readonly Dictionary<ulong, PlayerDiscGolfSession> _serverGolfSessions = new Dictionary<ulong, PlayerDiscGolfSession>();
+private static readonly Dictionary<ulong, float> _lastRecallTime = new Dictionary<ulong, float>();
+private static readonly Dictionary<ulong, float> _lastAutoPassTime = new Dictionary<ulong, float>();
+private static readonly Dictionary<ulong, int> _layoutCatchStreaks = new Dictionary<ulong, int>();
+private static readonly Dictionary<ulong, int> _autoPassCycleIndex = new Dictionary<ulong, int>();
+private static int _nextPaletteIndex = 0;
+private static float _nextColorResyncTime = 0f;
+private static bool _recordsLoaded = false;
+private static float _nextRecordsResyncTime = 0f;
+private static int _lastWarmupPlayerCount = 0;
+⋮----
+private static bool _serverJackpotActive = false;
+private static readonly HashSet<ulong> _serverJackpotParticipants = new HashSet<ulong>();
+private static readonly Dictionary<ulong, int> _serverJackpotScores = new Dictionary<ulong, int>();
+private static Puck _serverJackpotDisc = null;
+private static float _serverJackpotNextLaunchAt = -1f;
+private static float _serverJackpotReleaseHolderAt = -1f;
+private static bool _serverJackpotRoundInFlight = false;
+private static float _serverJackpotRoundLaunchedAt = -999f;
+private static string _serverJackpotStatusText = "";
+⋮----
+// Persistent Warmup Records (server-authoritative, saved to warmup_records.json)
+public static float RecordLongestLayoutMeters = 0f;
+public static string RecordLongestLayoutHolder = "";
+public static int RecordBestRallyStreak = 0;
+public static string RecordBestRallyHolders = "";
+public static int RecordBestGolfVsPar = 999;
+public static float RecordBestGolfTimeSeconds = 0f;
+public static string RecordBestGolfHolder = "";
+public static float RecordFastestGolfSeconds = 0f;
+public static int RecordFastestGolfVsPar = 999;
+public static string RecordFastestGolfHolder = "";
+⋮----
+// Client synced state
+public static bool ClientGolfActive = false;
+public static int ClientGolfHoleIndex = 0;
+public static int ClientGolfHoleStrokes = 0;
+public static int ClientGolfTotalVsPar = 0;
+public static Vector3 ClientGolfLiePos = Vector3.zero;
+public static bool ClientGolfHasThrown = false;
+public static Color32 ClientGolfDiscColor = new Color32(0, 229, 255, 255);
+public static float ClientGolfElapsedBase = -1f;
+public static float ClientGolfElapsedReceivedAt = 0f;
+public static bool ClientGolfTimerRunning = false;
+public static WarmupAutoPassMode ClientSelectedPassMode = WarmupAutoPassMode.Auto;
+⋮----
+// Client Jackpot state
+public static bool ClientJackpotActive = false;
+public static bool ClientLocalInJackpot = false;
+public static string ClientJackpotStatus = "";
+public static readonly List<JackpotScoreEntry> ClientJackpotScores = new List<JackpotScoreEntry>();
+⋮----
+// Client shared maps
+public static readonly Dictionary<ulong, Color32> ClientDiscGolfColors = new Dictionary<ulong, Color32>();
+public static readonly Dictionary<ulong, ulong> ClientDiscGolfOwners = new Dictionary<ulong, ulong>();
+public static readonly List<ActiveGolferVisual> ClientActiveGolfers = new List<ActiveGolferVisual>();
+public static int ClientGolfVisualsVersion = 0;
+public static readonly List<WarmupToast> ClientToasts = new List<WarmupToast>();
 ⋮----
 public static void Initialize()
 ⋮----
 public static void Dispose()
 ⋮----
-internal static void Tick()
+public static void ResetClientState()
 ⋮----
-public static void PostReminder(int index = 0)
+public static void EnqueueClientToast(string headline, string subline, string hexColor, float duration = 4.5f)
 ⋮----
-private static void PostReminder(ReminderEntry entry)
+public static void EnsureNetworkRegistered()
 ⋮----
-private static string FormatMessage(ReminderEntry entry)
+public static void UnregisterNetwork()
 ⋮----
-internal static void OnChatRowAdded(UIChat uiChat, ChatMessage chatMessage, UIChatMessage row)
+public static void EnsureClientRuntime()
 ⋮----
-private static void OnLinkClicked(UnityEngine.UIElements.Experimental.PointerUpLinkTagEvent e)
+private static string GetRecordsFilePath()
 ⋮----
-public static class UIChat_AddChatMessage_UltimateLinks_Patch
+public static void LoadPersistentRecords()
 ⋮----
-private static MethodBase _target;
+private static void SavePersistentRecords()
 ⋮----
-public static bool Prepare()
+public static string FormatDuration(float seconds)
 ⋮----
-public static MethodBase TargetMethod() => _target;
+public static string FormatScoreVsPar(int vsPar)
 ⋮----
-public static void Postfix(UIChat __instance, ChatMessage chatMessage, UIChatMessage __result)
+public static bool IsPlayerInDiscGolf(ulong clientId)
+⋮----
+public static bool CanPlayerInteractWithWarmupDisc(Player player, Puck disc, UltimateRulesManager.DiscFlightState ds)
+⋮----
+public static void ClientRequestRecallDisc()
+⋮----
+public static void ClientRequestAutoPass(WarmupAutoPassMode mode, float cameraPitchDeg)
+⋮----
+public static void ClientRequestToggleDiscGolf()
+⋮----
+public static void ClientRequestToggleJackpot()
+⋮----
+private static void OnWarmupMessageReceived(ulong senderId, FastBufferReader reader)
+⋮----
+// =====================================================================
+// SERVER HOOKS FROM UltimateRulesManager
+// =====================================================================
+public static void OnServerPhaseChanged(GamePhase newPhase)
+⋮----
+public static void OnServerWarmupTick()
+⋮----
+// Tick Jackpot ("500") Arena
+⋮----
+public static void OnServerDiscThrown(
+⋮----
+public static void OnServerWarmupDiscFlightTick(Puck disc, UltimateRulesManager.DiscFlightState ds, Rigidbody rb)
+⋮----
+public static void OnServerWarmupDiscGrounded(Puck disc, UltimateRulesManager.DiscFlightState ds)
+⋮----
+public static void OnServerWarmupDiscCaught(
+⋮----
+private static void TryUpdateLongestLayoutRecord(Player catcher, float dist)
+⋮----
+private static void ServerHandleToggleJackpot(ulong clientId)
+⋮----
+private static void ServerStopJackpot(bool broadcast)
+⋮----
+private static void TickServerJackpot(float now)
+⋮----
+// Prune disconnected participants
+⋮----
+// Auto-release disc from catcher's hand after brief celebration
+⋮----
+// Safety timeout if a Jackpot disc somehow flew away without grounding
+⋮----
+// Launch next Jackpot Huck!
+⋮----
+private static void SimulateJackpotLanding(
+⋮----
+// Match ApplyFrisbeeAerodynamics AoA lift & high-descent drag accurately
+⋮----
+private static void LaunchNextJackpotHuck()
+⋮----
+// Launch from 21m-25m south of the Jackpot Zone into the heart of the circle
+⋮----
+// 8-iteration solver using exact AoA lift/drag & Rigidbody damping
+⋮----
+private static void ServerHandleJackpotCatch(
+⋮----
+private static void ServerHandleRecallDisc(ulong clientId)
+⋮----
+private static void ServerHandleAutoPass(ulong clientId, WarmupAutoPassMode requestedMode, float cameraPitchDeg)
+⋮----
+private static void ServerHandleToggleDiscGolf(ulong clientId)
+⋮----
+private static Puck EnsureSessionDiscClaimed(Player player, PlayerDiscGolfSession sess)
+⋮----
+private static void ReleaseSessionDisc(PlayerDiscGolfSession sess)
+⋮----
+private static void ReleaseAllDiscGolfClaims()
+⋮----
+private static void SetupPlayerAtCurrentTee(Player player, PlayerDiscGolfSession sess)
+⋮----
+private static bool DoesSegmentHitBasket(Vector3 a, Vector3 b, DiscGolfHole hole)
+⋮----
+private static void ServerCompleteDiscGolfHole(
+⋮----
+private static void AdvancePlayerToNextHole(Player player, PlayerDiscGolfSession sess)
+⋮----
+private static bool IsDiscHeldByAnyPlayer(Puck disc, out ulong holderClientId)
+⋮----
+private static bool IsDiscHeldByOtherPlayer(Puck disc, ulong requesterClientId, out Player otherHolder)
+⋮----
+private static bool IsDiscUnavailableForFreePlay(Puck disc)
+⋮----
+private static Puck FindBestIdleFreeWarmupDisc(Player player, Puck excludeDisc = null)
+⋮----
+private static Puck FindDiscHeldByPlayer(ulong clientId)
+⋮----
+private static void ServerSendDiscGolfState(ulong targetClientId, PlayerDiscGolfSession sess)
+⋮----
+private static void ServerBroadcastDiscColor(ulong discNetId, bool hasColor, Color32 color, ulong ownerClientId)
+⋮----
+private static void ServerBroadcastAllGolfVisuals()
+⋮----
+private static void ServerBroadcastJackpotState()
+⋮----
+private static void ServerSendTelemetryCard(ulong targetClientId, string headline, string subline, string hexColor)
+⋮----
+private static void ServerBroadcastTelemetryCard(string headline, string subline, string hexColor)
+⋮----
+public static void ServerBroadcastRecords()
+⋮----
+private static void ServerBroadcastClearAll()
+⋮----
+// =========================================================================
+// CLIENT RUNNER: INPUTS, BASKET/JACKPOT VISUALS, DISC TINTING, TRAILS & HUD
+// =========================================================================
+public class UltimateWarmupClientController : MonoBehaviour
+⋮----
+private class HoleVisualInstance
+⋮----
+public GameObject BasketRoot;
+public GameObject TeePadObj;
+public Transform ChainsTf;
+public bool IsLocalHole;
+public Color32 AccentColor;
+public string RemoteLabel;
+⋮----
+private class DiscTrailInstance
+⋮----
+public TrailRenderer Trail;
+public Material Mat;
+public Vector3 LastPos;
+public bool HasLastPos;
+⋮----
+private readonly Dictionary<int, HoleVisualInstance> _activeHoleVisuals = new Dictionary<int, HoleVisualInstance>();
+private int _lastVisualsVersion = -1;
+private GameObject _jackpotZoneRingObj;
+⋮----
+private readonly Dictionary<Puck, DiscTrailInstance> _discTrails = new Dictionary<Puck, DiscTrailInstance>();
+private readonly Dictionary<Puck, Color32> _appliedDiscTints = new Dictionary<Puck, Color32>();
+private MaterialPropertyBlock _mpb;
+private Shader _resolvedTrailShader;
+private bool _loggedTrailShader = false;
+private float _nextDiscScanTime;
+⋮----
+private Texture2D _whiteTex;
+private float _cachedStyleScale = -1f;
+private GUIStyle _bannerHeaderStyle;
+private GUIStyle _bannerTagStyle;
+private GUIStyle _sectionLabelStyle;
+private GUIStyle _keycapStyle;
+private GUIStyle _actionLabelStyle;
+private GUIStyle _bodyRichStyle;
+private GUIStyle _recordRowStyle;
+private GUIStyle _leaderboardNameStyle;
+private GUIStyle _leaderboardScoreStyle;
+private GUIStyle _cardTitleStyle;
+private GUIStyle _cardSubStyle;
+private GUIStyle _waypointStyle;
+private GUIStyle _remoteWaypointStyle;
+⋮----
+private static readonly PropertyInfo _uiStateGameInputBlockedProp =
+⋮----
+private void OnDestroy()
+⋮----
+private static bool IsTypingOrUiBlocking()
+⋮----
+private void Update()
+⋮----
+private static float NormalizePitch(float eulerX)
+⋮----
+private void UpdateJackpotZoneVisual()
+⋮----
+private void BuildJackpotZoneVisual()
+⋮----
+private void DestroyJackpotZoneVisual()
+⋮----
+private void UpdateCourseVisuals()
+⋮----
+private void RebuildAllCourseVisuals()
+⋮----
+private HoleVisualInstance BuildSingleHoleVisual(int holeIdx, bool isLocalHole, Color32 accent32, string remoteLabel)
+⋮----
+private static GameObject CreatePart(Transform parent, string name, PrimitiveType type, Vector3 localPos, Vector3 scale, Color color)
+⋮----
+private static void DestroySingleHoleVisual(HoleVisualInstance vis)
+⋮----
+private void DestroyCourseVisuals()
+⋮----
+private Material CreateUrpSafeTrailMaterial()
+⋮----
+private void UpdateWarmupDiscVisualsAndTrails()
+⋮----
+private void SyncDiscGolfTint(Puck p)
+⋮----
+private void ApplyDiscTint(Puck p, Color32 tint32)
+⋮----
+private static void ClearDiscTint(Puck p)
+⋮----
+private void ClearAllDiscTints()
+⋮----
+private void AttachTrailToPuck(Puck p)
+⋮----
+private void CleanupAllTrails()
+⋮----
+private static float GetHudScale()
+⋮----
+private void EnsureStyles(float uiScale)
+⋮----
+private void DrawRect(Rect r, Color c)
+⋮----
+private void DrawBorder(Rect r, Color c, float t = 1f)
+⋮----
+private void DrawShadowLabel(Rect r, string text, GUIStyle style, float alpha, Color textColor)
+⋮----
+private void DrawKeyActionCell(Rect cell, string keyLabel, string actionLabel, Color keyAccent, float uiScale, bool highlightCell = false)
+⋮----
+private void OnGUI()
+⋮----
+private float DrawWarmupLobbyBanner(float uiScale)
+⋮----
+// Prepare mode-specific header & body measurements
+⋮----
+private void DrawRightSideToasts(float startY, float uiScale)
+⋮----
+private void DrawDiscGolfWaypoint(float uiScale)
+⋮----
+private void DrawJackpotZoneWaypoint(float uiScale)
 ```
 
 ## File: .gitignore
@@ -396,6 +1002,8 @@ public static void Postfix(UIChat __instance, ChatMessage chatMessage, UIChatMes
 /[Uu]ser[Ss]ettings/
 /[Bb]in/
 /assets/venv/
+/[Dd]ist/
+/.vscode/
 
 # MemoryCaptures can get excessive in size.
 # They also could contain extremely sensitive data
@@ -914,12 +1522,14 @@ public string Description;
 ⋮----
 private static readonly KeybindRowInfo[] ModMechanicRows =
 ⋮----
+private static readonly KeybindRowInfo[] WarmupRows =
+⋮----
 private static readonly KeybindRowInfo[] BaseOverrideRows =
 ⋮----
 public static UltimateCustomizationUI Instance { get; private set; }
 public static bool PanelOpen => Instance != null && Instance._isVisible;
 public static bool IsCapturingKeybind => Instance != null && Instance._isVisible && Instance._listeningAction.HasValue;
-public static Key ToggleKey = Key.F4;
+public static Key ToggleKey = Key.F6;
 ⋮----
 private bool _isVisible;
 private MenuTab _activeTab = MenuTab.Appearance;
@@ -1023,68 +1633,6 @@ private void DrawKeybindRow(Rect rowRect, KeybindRowInfo info, bool isOverrideRo
 private void ApplyAndSync(PlayerAppearanceData newData)
 ⋮----
 private void DrawStepperRow(
-```
-
-## File: UltimateStadiumBuilder.cs
-```csharp
-namespace PuckUltimateFrisbeeMod
-⋮----
-public static class Goal_DisableHockeyGoalTrigger_Patch
-⋮----
-public static bool Prefix() => false;
-⋮----
-public static class Level_GrassStadiumSetup_Patch
-⋮----
-public static float VisualGroundSurfaceY = 0f;
-private static int _cachedBarrierLayer = -1;
-private static PhysicsMaterial _cachedBarrierMaterial = null;
-private static PhysicsMaterial _cachedIceMaterial = null;
-⋮----
-public static void Postfix(Level __instance)
-⋮----
-private static int ResolvePlayerBlockingLayer(int fallbackIceLayer)
-⋮----
-public static string MapHockeyPositionNameToNumber(string rawName, int fallbackIndex)
-⋮----
-public static void MoveSpawnPositionsToGoalLines()
-⋮----
-private static void DisableRenderersAndNonGroundColliders(GameObject root, float groundY, Transform protectedGrassRoot)
-⋮----
-private static void DisableVanillaMeshDecals(Level level, Transform protectedGrassRoot)
-⋮----
-private static bool IsCriticalObject(GameObject obj)
-⋮----
-private static void SetupOutdoorSunnyLighting(Transform levelRoot)
-⋮----
-public static void ExtendAllCamerasDrawDistance()
-⋮----
-public static void ApplyCameraLongDistanceSettings(Camera cam, float[] emptyCullDistances = null)
-⋮----
-private static bool IsFenceTransform(Transform t)
-⋮----
-private static void SetupFenceColliders(Transform customFieldRoot, Transform fieldRoot, int barrierLayer, int iceLayer, PhysicsMaterial wallMat)
-⋮----
-public static void IgnoreFenceCollisionsForDisc(Puck disc)
-⋮----
-private static GameObject BuildGrassUltimateField(
-⋮----
-private static void DrawEndzoneHashMarks(Transform parent, string name, float zMin, float zMax, float halfWidth, float yHeight, Color color)
-⋮----
-private static void DrawFieldLine(Transform parent, string name, Vector3 start, Vector3 end, Color color, float width = 0.20f)
-⋮----
-public static class MeshDecal_DisableInStadium_Patch
-⋮----
-private static readonly MethodInfo _releaseMethod = AccessTools.Method(typeof(MeshDecal), "Release");
-⋮----
-public static bool Prefix(MeshDecal __instance)
-⋮----
-public static class UIMinimap_Hide_Patch
-⋮----
-private static readonly MethodInfo _hideViewMethod = AccessTools.Method(typeof(UIView), "HideView");
-⋮----
-public static bool ShouldBeVisiblePrefix(ref bool __result)
-⋮----
-public static bool UpdatePrefix(UIMinimap __instance)
 ```
 
 ## File: UltimatePlayerRig.cs
@@ -1200,6 +1748,68 @@ private static Transform FindChildRecursive(Transform parent, string name)
 public static class PlayerMesh_UltimateTeamColor_Patch
 ⋮----
 public static void Postfix(PlayerMesh __instance, int jerseyID, PlayerTeam team)
+```
+
+## File: UltimateStadiumBuilder.cs
+```csharp
+namespace PuckUltimateFrisbeeMod
+⋮----
+public static class Goal_DisableHockeyGoalTrigger_Patch
+⋮----
+public static bool Prefix() => false;
+⋮----
+public static class Level_GrassStadiumSetup_Patch
+⋮----
+public static float VisualGroundSurfaceY = 0f;
+private static int _cachedBarrierLayer = -1;
+private static PhysicsMaterial _cachedBarrierMaterial = null;
+private static PhysicsMaterial _cachedIceMaterial = null;
+⋮----
+public static void Postfix(Level __instance)
+⋮----
+private static int ResolvePlayerBlockingLayer(int fallbackIceLayer)
+⋮----
+public static string MapHockeyPositionNameToNumber(string rawName, int fallbackIndex)
+⋮----
+public static void MoveSpawnPositionsToGoalLines()
+⋮----
+private static void DisableRenderersAndNonGroundColliders(GameObject root, float groundY, Transform protectedGrassRoot)
+⋮----
+private static void DisableVanillaMeshDecals(Level level, Transform protectedGrassRoot)
+⋮----
+private static bool IsCriticalObject(GameObject obj)
+⋮----
+private static void SetupOutdoorSunnyLighting(Transform levelRoot)
+⋮----
+public static void ExtendAllCamerasDrawDistance()
+⋮----
+public static void ApplyCameraLongDistanceSettings(Camera cam, float[] emptyCullDistances = null)
+⋮----
+private static bool IsFenceTransform(Transform t)
+⋮----
+private static void SetupFenceColliders(Transform customFieldRoot, Transform fieldRoot, int barrierLayer, int iceLayer, PhysicsMaterial wallMat)
+⋮----
+public static void IgnoreFenceCollisionsForDisc(Puck disc)
+⋮----
+private static GameObject BuildGrassUltimateField(
+⋮----
+private static void DrawEndzoneHashMarks(Transform parent, string name, float zMin, float zMax, float halfWidth, float yHeight, Color color)
+⋮----
+private static void DrawFieldLine(Transform parent, string name, Vector3 start, Vector3 end, Color color, float width = 0.20f)
+⋮----
+public static class MeshDecal_DisableInStadium_Patch
+⋮----
+private static readonly MethodInfo _releaseMethod = AccessTools.Method(typeof(MeshDecal), "Release");
+⋮----
+public static bool Prefix(MeshDecal __instance)
+⋮----
+public static class UIMinimap_Hide_Patch
+⋮----
+private static readonly MethodInfo _hideViewMethod = AccessTools.Method(typeof(UIView), "HideView");
+⋮----
+public static bool ShouldBeVisiblePrefix(ref bool __result)
+⋮----
+public static bool UpdatePrefix(UIMinimap __instance)
 ```
 
 ## File: UltimateWindSystem.cs
@@ -2033,6 +2643,17 @@ public bool CaughtInCentralZone = false;
 public bool IsDiscForceGrounded = false;
 public Vector3 ForcedGroundSpot = Vector3.zero;
 public float GroundPickupUnlockTime = 0f;
+public Vector3 ReleaseOrigin = Vector3.zero;
+public Vector3 PrevFlightPos = Vector3.zero;
+public float PeakSpeedMs = 0f;
+public float MaxHeightY = 0f;
+public bool IsAutoPass = false;
+public bool WarmupTelemetrySent = false;
+public float InitialReleaseWobble = 0f;
+public ulong DiscGolfOwnerClientId = ulong.MaxValue;
+public int WarmupRallyStreak = 0;
+public bool IsJackpotDisc = false;
+public bool WasJackpotDouble = false;
 ⋮----
 public static readonly Dictionary<Puck, DiscFlightState> DiscStates = new Dictionary<Puck, DiscFlightState>();
 ⋮----
@@ -2057,7 +2678,7 @@ private static MethodInfo _scoreGoalMethod;
 ⋮----
 public class ThrowMotionTracker
 ⋮----
-public static float WhipEffortScale = 1.2f;
+public static float WhipEffortScale = 0.90f;
 ⋮----
 public static float SwingSideInfluence = 0.90f;
 public static float MaxSwingDeflectionDeg = 42.0f;
@@ -2161,6 +2782,14 @@ public static class Puck_UltimatePhysicsAndCatch_Patch
 private static void LoadDiscState(UltimateRulesManager.DiscFlightState ds)
 ⋮----
 private static void SaveDiscState(UltimateRulesManager.DiscFlightState ds)
+⋮----
+internal static void ServerGiveWarmupDiscToPlayer(Puck disc, Player player)
+⋮----
+internal static void ServerLaunchWarmupAutoPass(
+⋮----
+internal static void ServerParkWarmupDisc(Puck disc, Vector3 spot)
+⋮----
+internal static void ServerReleaseWarmupHolder(Puck disc)
 ⋮----
 private static void EnforceDiscSpaceBuffer(Player holder, IEnumerable<Player> allPlayers)
 ⋮----

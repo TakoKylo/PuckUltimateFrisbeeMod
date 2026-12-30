@@ -13,7 +13,10 @@
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 /[Bb]in/
-/assets/venv/
+/raw_assets/
+/[Dd]ist/
+/.vscode/
+/libs/
 
 # MemoryCaptures can get excessive in size.
 # They also could contain extremely sensitive data
