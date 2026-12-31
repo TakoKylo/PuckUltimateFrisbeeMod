@@ -36,6 +36,7 @@ namespace PuckUltimateFrisbeeMod
         private static readonly Part[] _parts =
         {
             new Part("patches", ApplyPatches, () => _harmony.UnpatchSelf()),
+            new Part("hockey's tuning", UltimateHockeyTuning.Pause, UltimateHockeyTuning.Resume),
             new Part("rules", UltimateRulesManager.Initialize, UltimateRulesManager.Dispose),
             new Part("match reporter", UltimateMatchReporter.Initialize, UltimateMatchReporter.Dispose),
             new Part("wind", UltimateWindManager.Initialize, UltimateWindManager.Dispose),
@@ -204,6 +205,7 @@ namespace PuckUltimateFrisbeeMod
             UltimateModeSync.Tick();
             if (!UltimateMode.Active) return;
             UltimateArena.Tick();
+            UltimateHockeyTuning.Tick();
         }
     }
 }
