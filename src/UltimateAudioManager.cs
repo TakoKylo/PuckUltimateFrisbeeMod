@@ -86,6 +86,12 @@ namespace PuckUltimateFrisbeeMod
 
             foreach (UltimateSoundType type in Enum.GetValues(typeof(UltimateSoundType)))
             {
+                // Left over from before the mod was switched off and on again
+                if (_soundPools.TryGetValue(type, out var old))
+                {
+                    foreach (AudioClip clip in old)
+                        if (clip != null) UnityEngine.Object.Destroy(clip);
+                }
                 _soundPools[type] = new List<AudioClip>();
                 _shuffleBags[type] = new List<int>();
                 _lastPlayedIndex[type] = -1;

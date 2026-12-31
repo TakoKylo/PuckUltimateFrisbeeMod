@@ -2789,6 +2789,7 @@ namespace PuckUltimateFrisbeeMod
             if (newPhase == GamePhase.Warmup)
             {
                 UltimateRulesManager.ResetPlayState();
+                UltimateRulesManager.IsPullPlay = false; // left on when a match ended before its pull
                 foreach (var p in PlayerRegistry.GetPlayers(false))
                 {
                     if (p != null && p.IsCharacterSpawned && p.PlayerBody != null)
@@ -3770,6 +3771,7 @@ namespace PuckUltimateFrisbeeMod
             if (phase == GamePhase.Warmup)
             {
                 UltimateRulesManager.ResetPlayState();
+                UltimateRulesManager.IsPullPlay = false;
 
                 foreach (var p in PlayerRegistry.GetPlayers(false))
                 {

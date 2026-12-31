@@ -1185,7 +1185,7 @@ namespace PuckUltimateFrisbeeMod
                 fontStyle = FontStyle.Bold
             };
             miniStyle.normal.textColor = new Color(0.8f, 0.85f, 0.9f, 0.65f);
-            GUI.Label(new Rect(dialCenter.x - 12f, dialCenter.y - dialRadius - 12f, 24f, 16f), "WIND", miniStyle);
+            GUI.Label(new Rect(dialCenter.x - 24f, dialCenter.y - dialRadius - 14f, 48f, 16f), "WIND", miniStyle);
 
             GUIStyle speedStyle = new GUIStyle(GUI.skin.label)
             {
